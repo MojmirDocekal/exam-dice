@@ -360,16 +360,17 @@ async function doRoll() {
     const final = !state.used.has(v) && !state.discarded.has(v);
     await tumble(v, final);
     if (final) {
-      state.used.add(v);
       state.last = v;
       updateChips();
       
       const discard = window.confirm(`Question #${v} drawn. Discard it for the rest of this series?`);
       if (discard) {
         state.discarded.add(v);
-        state.used.delete(v);
-        updateChips();
+        // We don't add it to state.used because it's discarded
+      } else {
+        state.used.add(v);
       }
+      updateChips();
 
       const done = state.used.size >= (state.sides - state.discarded.size);
       setStatus(
