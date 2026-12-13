@@ -352,23 +352,16 @@ async function doRoll() {
   setStatus('rolling…');
 
   const v = randInt(state.sides);
-  const isDuplicate = state.used.has(v) || state.discarded.has(v);
+  const isDuplicate = state.used.has(v);
   
   await tumble(v, !isDuplicate);
   
   if (isDuplicate) {
-    setStatus(`${v} was already drawn or discarded`, 'warn');
+    setStatus(`${v} was already drawn`, 'warn');
     save();
   } else {
     state.last = v;
-    updateChips();
-    
-    const discard = window.confirm(`Question #${v} drawn. Discard it for the rest of this series?`);
-    if (discard) {
-      state.discarded.add(v);
-    } else {
-      state.used.add(v);
-    }
+    state.used.add(v);
     updateChips();
 
     setStatus(
