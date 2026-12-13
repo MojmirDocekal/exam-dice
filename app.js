@@ -95,6 +95,7 @@ const Sound = {
 const state = {
   sides: 6,
   used: new Set(),
+  discarded: new Set(),
   last: null,
   rolling: false,
 };
@@ -106,6 +107,7 @@ function save() {
     localStorage.setItem(STORE_KEY, JSON.stringify({
       sides: state.sides,
       used: [...state.used],
+      discarded: [...state.discarded],
       last: state.last,
       sound: Sound.on,
     }));
@@ -119,6 +121,9 @@ function load() {
     state.sides = clampSides(d.sides || 6);
     if (Array.isArray(d.used)) {
       state.used = new Set(d.used.filter((v) => Number.isInteger(v) && v >= 1 && v <= state.sides));
+    }
+    if (Array.isArray(d.discarded)) {
+      state.discarded = new Set(d.discarded.filter((v) => Number.isInteger(v) && v >= 1 && v <= state.sides));
     }
     if (Number.isInteger(d.last) && state.used.has(d.last)) state.last = d.last;
     Sound.on = d.sound !== false;
@@ -316,6 +321,7 @@ function updateChips() {
   for (let i = 0; i < chips.length; i++) {
     const v = i + 1;
     chips[i].classList.toggle('used', state.used.has(v));
+    chips[i].classList.toggle('discarded', state.discarded.has(v));
     chips[i].classList.toggle('last', v === state.last);
   }
 }
@@ -341,7 +347,7 @@ function updateControls() {
 async function doRoll() {
   if (state.rolling) return;
   Sound.ensure(); // audio must start from a user gesture
-  if (state.used.size >= state.sides) {
+  if (state.used.size >= (state.sides - state.discarded.size)) {
     openCompleteDialog();
     return;
   }
@@ -351,13 +357,21 @@ async function doRoll() {
 
   for (;;) {
     const v = randInt(state.sides);
-    const final = !state.used.has(v);
+    const final = !state.used.has(v) && !state.discarded.has(v);
     await tumble(v, final);
     if (final) {
       state.used.add(v);
       state.last = v;
       updateChips();
-      const done = state.used.size >= state.sides;
+      
+      const discard = window.confirm(`Question #${v} drawn. Discard it for the rest of this series?`);
+      if (discard) {
+        state.discarded.add(v);
+        state.used.delete(v);
+        updateChips();
+      }
+
+      const done = state.used.size >= (state.sides - state.discarded.size);
       setStatus(
         done
           ? `question #${v} — series complete!`
@@ -370,7 +384,7 @@ async function doRoll() {
       if (done) setTimeout(openCompleteDialog, 500);
       return;
     }
-    setStatus(`${v} was already drawn — rolling again…`, 'warn');
+    setStatus(`${v} was already drawn or discarded — rolling again…`, 'warn');
     await sleep(850);
   }
 }
@@ -378,6 +392,7 @@ async function doRoll() {
 function newSeries() {
   if (state.rolling) return;
   state.used.clear();
+  state.discarded.clear();
   state.last = null;
   updateChips();
   renderFace('?');
@@ -392,13 +407,14 @@ function setSides(n) {
     syncSidesLabel();
     return;
   }
-  if (state.used.size > 0 &&
+  if ((state.used.size > 0 || state.discarded.size > 0) &&
       !window.confirm(`Switch to d${n}? The current series will be cleared.`)) {
     syncSidesLabel();
     return;
   }
   state.sides = n;
   state.used.clear();
+  state.discarded.clear();
   state.last = null;
   buildChips();
   updateChips();
