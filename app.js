@@ -347,48 +347,39 @@ function updateControls() {
 async function doRoll() {
   if (state.rolling) return;
   Sound.ensure(); // audio must start from a user gesture
-  if (state.used.size >= (state.sides - state.discarded.size)) {
-    openCompleteDialog();
-    return;
-  }
   state.rolling = true;
   updateControls();
   setStatus('rolling…');
 
-  for (;;) {
-    const v = randInt(state.sides);
-    const final = !state.used.has(v) && !state.discarded.has(v);
-    await tumble(v, final);
-    if (final) {
-      state.last = v;
-      updateChips();
-      
-      // Use a small delay to ensure the UI has settled before the blocking confirm dialog
-      await sleep(100);
-      const discard = window.confirm(`Question #${v} drawn. Discard it for the rest of this series?`);
-      if (discard) {
-        state.discarded.add(v);
-      } else {
-        state.used.add(v);
-      }
-      updateChips();
-
-      const done = state.used.size >= (state.sides - state.discarded.size);
-      setStatus(
-        done
-          ? `question #${v} — series complete!`
-          : `question #${v} · ${state.used.size}/${state.sides} drawn`,
-        done ? 'warn' : 'ok',
-      );
-      save();
-      state.rolling = false;
-      updateControls();
-      if (done) setTimeout(openCompleteDialog, 500);
-      return;
+  const v = randInt(state.sides);
+  const isDuplicate = state.used.has(v) || state.discarded.has(v);
+  
+  await tumble(v, !isDuplicate);
+  
+  if (isDuplicate) {
+    setStatus(`${v} was already drawn or discarded`, 'warn');
+    save();
+  } else {
+    state.last = v;
+    updateChips();
+    
+    const discard = window.confirm(`Question #${v} drawn. Discard it for the rest of this series?`);
+    if (discard) {
+      state.discarded.add(v);
+    } else {
+      state.used.add(v);
     }
-    setStatus(`${v} was already drawn or discarded — rolling again…`, 'warn');
-    await sleep(850);
+    updateChips();
+
+    setStatus(
+      `question #${v} · ${state.used.size}/${state.sides} drawn`,
+      'ok',
+    );
+    save();
   }
+
+  state.rolling = false;
+  updateControls();
 }
 
 function newSeries() {
