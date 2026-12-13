@@ -57,25 +57,32 @@ class Series:
             raise ValueError(f"sides must be {MIN_SIDES}..{MAX_SIDES}")
         self.sides = sides
         self.used: set[int] = set()
+        self.discarded: set[int] = set()
         self.rng = rng or random.Random()
 
     @property
     def complete(self) -> bool:
-        return len(self.used) >= self.sides
+        return len(self.used) >= (self.sides - len(self.discarded))
 
     def reset(self) -> None:
         self.used.clear()
+        self.discarded.clear()
+
+    def discard(self, v: int) -> None:
+        self.discarded.add(v)
+        if v in self.used:
+            self.used.remove(v)
 
     def draws(self):
         """Yield (value, is_final) tuples for one user-visible roll.
 
-        A number that was already drawn in this series is re-rolled
-        automatically.  The tuple with is_final=True is the accepted
+        A number that was already drawn in this series or discarded is
+        re-rolled automatically. The tuple with is_final=True is the accepted
         result (recorded in .used) and the last one yielded.
         """
         while True:
             v = self.rng.randint(1, self.sides)
-            if v not in self.used:
+            if v not in self.used and v not in self.discarded:
                 self.used.add(v)
                 yield v, True
                 return
@@ -329,9 +336,9 @@ class TerminalApp:
             time.sleep(0.03 + 0.15 * (i / frames) ** 2)
         self._display(value, BOLD_GREEN if final else BOLD_RED)
 
-    def do_roll(self):
+    def do_roll(self, keys: KeyReader):
         if self.series.complete:
-            self.message = "all numbers drawn -- press N to start a new series"
+            self.message = "all available numbers drawn -- press N to start a new series"
             self._render()
             return
         self.message = ""
@@ -340,12 +347,39 @@ class TerminalApp:
             if final:
                 self.message = (
                     f"\u2192 question #{v}  "
-                    f"({len(self.series.used)}/{self.series.sides} drawn)"
+                    f"({len(self.series.used)}/{self.series.sides} drawn) "
+                    f"[Y/N] discard this number?"
                 )
                 if self.series.complete:
                     self.message += "  -- series complete, N for a new one"
+                
+                while True:
+                    k = (keys.getch() or "").lower()
+                    if k == 'y':
+                        self.series.discard(v)
+                        self.message = f"question #{v} discarded"
+                        self._render()
+                        time.sleep(0.8)
+                        break
+                    elif k == 'n':
+                        self.message = f"question #{v} kept"
+                        self._render()
+                        time.sleep(0.8)
+                        break
+                    elif k in (" ", "\r", "\n"):
+                        self.message = f"question #{v} kept"
+                        self._render()
+                        time.sleep(0.8)
+                        break
+                    elif k == 'q':
+                        return
+                    elif k == '\x03':
+                        raise KeyboardInterrupt
+                
+                if self.series.complete:
+                    self.message = "all available numbers drawn -- press N to start a new series"
             else:
-                self.message = f"{v} already drawn this series -- rolling again..."
+                self.message = f"{v} already drawn or discarded -- rolling again..."
                 self._render()
                 time.sleep(0.85)
         self._render()
@@ -392,7 +426,7 @@ class TerminalApp:
             while True:
                 k = (keys.getch() or "").lower()
                 if k in (" ", "\r", "\n"):
-                    self.do_roll()
+                    self.do_roll(keys)
                     keys.drain()
                 elif k == "n":
                     self.new_series()
@@ -538,7 +572,9 @@ class DiceGui:
 
     def update_chips(self):
         for i, lbl in self.chips.items():
-            if i in self.series.used:
+            if i in self.series.discarded:
+                lbl.config(bg="#ffcccc", fg="#990000") # Light red for discarded
+            elif i in self.series.used:
                 if i == self.last:
                     lbl.config(bg="#14532d", fg="white")
                 else:
@@ -692,6 +728,10 @@ class DiceGui:
             )
             self.animating = False
             self.roll_btn.config(state="normal")
+            
+            # Ask for discard
+            self._ask_discard(v)
+            
             if self.series.complete:
                 self.root.after(700, self._offer_new_series)
         else:
@@ -888,3 +928,11 @@ if __name__ == "__main__":
         sys.exit(main())
     except KeyboardInterrupt:
         sys.exit(130)
+    def _ask_discard(self, v):
+        from tkinter import messagebox
+        if messagebox.askyesno("Discard Question", f"Do you want to discard question #{v} for the rest of this series?"):
+            self.series.discard(v)
+            self.update_chips()
+            self._status(f"Question #{v} discarded", self.WARN)
+        else:
+            self._status(f"Question #{v} kept", self.OK)
